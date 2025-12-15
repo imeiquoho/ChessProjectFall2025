@@ -1,12 +1,8 @@
 ﻿using System;
 using System.Collections.Generic;
-using System.ComponentModel;
-using System.Data;
 using System.Drawing;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
 using System.Windows.Forms;
+using ChessProjectFall2025.BaseGameLogic;
 
 namespace ChessProjectFall2025
 {
@@ -16,49 +12,62 @@ namespace ChessProjectFall2025
         private BoardPosition? selectedPosition = null;
         private List<BoardPosition> validMoves = new List<BoardPosition>();
 
-        public ChessBoardForm()
+        private GameMode gameMode;
+
+        // Main constructor (used by MainMenu)
+        public ChessBoardForm(GameMode mode)
         {
             InitializeComponent();
+
+            gameMode = mode;
             board = new ChessBoard();
+
             this.DoubleBuffered = true;
             this.Paint += ChessBoardForm_Paint;
             this.MouseClick += ChessBoardForm_MouseClick;
-            this.Resize += ChessBoardForm_Resize;
+            this.Resize += (s, e) => Invalidate();
         }
+
+        // Designer-safe constructor
+        public ChessBoardForm() : this(GameMode.PlayerVsPlayer) { }
 
         private void ChessBoardForm_Paint(object sender, PaintEventArgs e)
         {
-            // Clear background
             e.Graphics.Clear(Color.White);
 
-            // Draw the chess board and pieces
+            // Draw board + pieces
             board.Draw(e, selectedPosition, validMoves);
 
-            // Draw current player indicator
-            DrawPlayerIndicator(e);
-        }
+            string modeText = gameMode == GameMode.PlayerVsComputer
+                ? "Player vs Computer"
+                : "Player vs Player";
 
-        private void DrawPlayerIndicator(PaintEventArgs e)
-        {
-            string playerText = $"Current Player: {board.CurrentPlayer}";
-            e.Graphics.DrawString(playerText,
+            e.Graphics.DrawString(
+                $"Current Player: {board.CurrentPlayer} ({modeText})",
                 new Font("Arial", 12, FontStyle.Bold),
                 Brushes.DarkBlue,
-                10, 10);
+                10,
+                10
+            );
         }
 
         private void ChessBoardForm_MouseClick(object sender, MouseEventArgs e)
         {
+            // Block clicks while AI is playing
+            if (gameMode == GameMode.PlayerVsComputer &&
+                board.CurrentPlayer == PieceColor.Black)
+                return;
+
             var clickedPos = board.ScreenToBoardPosition(new Point(e.X, e.Y));
 
             if (!clickedPos.HasValue)
             {
                 selectedPosition = null;
                 validMoves.Clear();
-                this.Invalidate();
+                Invalidate();
                 return;
             }
-            // Select a piece
+
             if (!selectedPosition.HasValue)
             {
                 var piece = board.GetPieceAt(clickedPos.Value);
@@ -66,37 +75,51 @@ namespace ChessProjectFall2025
                 {
                     selectedPosition = clickedPos.Value;
                     validMoves = board.GetValidMovesForPiece(clickedPos.Value);
-                    this.Invalidate();
+                    Invalidate();
                 }
             }
             else
             {
-                // Clicking again to deselect
                 if (clickedPos.Value == selectedPosition.Value)
                 {
                     selectedPosition = null;
                     validMoves.Clear();
-                    this.Invalidate();
+                    Invalidate();
                     return;
                 }
 
-                // Try to move the piece
                 bool moved = board.MovePiece(selectedPosition.Value, clickedPos.Value);
+
                 selectedPosition = null;
                 validMoves.Clear();
-                this.Invalidate();
+                Invalidate();
 
-                if (!moved)
+                if (!moved) return;
+
+                // AI move
+                if (gameMode == GameMode.PlayerVsComputer &&
+                    board.CurrentPlayer == PieceColor.Black)
                 {
-                    MessageBox.Show("Invalid move!", "Chess",
-                        MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    MakeComputerMove();
                 }
             }
         }
 
-        private void ChessBoardForm_Resize(object sender, EventArgs e)
+        private void MakeComputerMove()
         {
-            this.Invalidate();
+            var moves = board.GetAllValidMoves(board.CurrentPlayer);
+            if (moves.Count == 0) return;
+
+            Random rng = new Random();
+            var move = moves[rng.Next(moves.Count)];
+
+            board.MovePiece(move.From, move.To);
+            Invalidate();
+        }
+
+        private void btn_ExitGame_Click(object sender, EventArgs e)
+        {
+            Application.Exit();
         }
     }
 }
